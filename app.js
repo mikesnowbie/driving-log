@@ -12,7 +12,7 @@ import { getSunTimes } from "./sun.js";
 import confetti from "https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.module.mjs";
 
 function escHtml(s) {
-  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
 async function runWithLock(btn, fn) {
@@ -58,14 +58,19 @@ getRedirectResult(auth).catch((e) => {
 // by trying to read the shared config: permission-denied means not allowed.
 
 // Supervisor choices come from meta/config.supervisors, an ordered list of
-// { id, label }. These defaults apply until the config defines its own.
+// { id, label }. The defaults apply only when the config defines none (a fresh
+// fork); the config is read before the app starts, so they never stand in for
+// a configured list that is still loading.
 const DEFAULT_SUPERVISORS = [
   { id: "parent1", label: "Parent 1" },
   { id: "parent2", label: "Parent 2" },
 ];
+function applyConfigData(data) {
+  state.config = (data && data.lat != null && data.lon != null) ? data : null;
+  state.supervisors = data && Array.isArray(data.supervisors) && data.supervisors.length ? data.supervisors : null;
+}
 function supervisorOptions() {
-  const list = state.config && Array.isArray(state.config.supervisors) ? state.config.supervisors : null;
-  return list && list.length ? list : DEFAULT_SUPERVISORS;
+  return state.supervisors || DEFAULT_SUPERVISORS;
 }
 
 const CONDITIONS = [
@@ -104,7 +109,7 @@ const META_DOC = doc(db, "meta", "active");
 const META_CONFIG = doc(db, "meta", "config");
 const SCHEMA_VERSION = 1;
 
-const state = { drives: [], active: null, config: null };
+const state = { drives: [], active: null, config: null, supervisors: null };
 
 function uid() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -362,8 +367,7 @@ let unsubActive = null;
 
 function listenForConfig() {
   unsubConfig = onSnapshot(META_CONFIG, (snap) => {
-    const data = snap.exists() ? snap.data() : null;
-    state.config = (data && data.lat != null && data.lon != null) ? data : null;
+    applyConfigData(snap.exists() ? snap.data() : null);
     if (!state.config) {
       openSetupModal();
     } else if (document.getElementById("setup-modal")) {
@@ -511,13 +515,21 @@ function modalShell(titleText, bodyHtml) {
   "</div>";
 }
 
+function supervisorSelectOptions(val) {
+  const opts = supervisorOptions().slice();
+  // Keep a stored id the config no longer lists, so editing a drive never
+  // silently reassigns it to the first supervisor.
+  if (val && val !== "other" && !opts.some((s) => s.id === val)) opts.push({ id: val, label: val });
+  return opts.map((s) =>
+    '<option value="' + escHtml(s.id) + '"' + (val === s.id ? " selected" : "") + ">" + escHtml(s.label) + "</option>"
+  ).join("");
+}
+
 function supervisorFieldHtml(prefix, val, otherName) {
   return '<div class="field-group">' +
     '<label class="field-label">Supervisor</label>' +
     '<select id="' + prefix + '-supervisor">' +
-      supervisorOptions().map((s) =>
-        '<option value="' + escHtml(s.id) + '"' + (val === s.id ? " selected" : "") + ">" + escHtml(s.label) + "</option>"
-      ).join("") +
+      supervisorSelectOptions(val) +
       '<option value="other"' + (val === "other" ? " selected" : "") + ">Other adult</option>" +
     "</select>" +
     '<input id="' + prefix + '-supervisor-name" placeholder="Name" value="' + (otherName || "").replace(/"/g, "&quot;") + '" style="margin-top:6px; display:' + (val === "other" ? "block" : "none") + ';">' +
@@ -991,7 +1003,7 @@ function openPrintWindow() {
     return "<tr><td>" + dateStr + "</td><td>" + startStr + "</td><td>" + endStr +
       "</td><td>" + total + "</td><td>" + round1((d.dayMinutes || 0) / 60) +
       "</td><td>" + round1((d.nightMinutes || 0) / 60) +
-      "</td><td>" + (supervisorLabel(d) || "—") +
+      "</td><td>" + (escHtml(supervisorLabel(d)) || "—") +
       "</td><td>" + (conds || "—") +
       "</td><td>" + ((d.notes || "").replace(/</g, "&lt;") || "—") + "</td></tr>";
   }).join("");
@@ -1172,8 +1184,9 @@ function showAccessCheckError(user) {
 // Ask the server whether this account may read the log. The rules are the
 // only allowlist; a permission-denied read is the "not allowed" answer.
 async function checkAccessAndStart(user) {
+  let snap;
   try {
-    await getDoc(META_CONFIG);
+    snap = await getDoc(META_CONFIG);
   } catch (e) {
     if (auth.currentUser !== user) return; // signed out or switched meanwhile
     if (e.code === "permission-denied") showWrongAccountScreen(user);
@@ -1181,6 +1194,7 @@ async function checkAccessAndStart(user) {
     return;
   }
   if (auth.currentUser !== user) return;
+  applyConfigData(snap.exists() ? snap.data() : null);
   initApp(user);
 }
 
