@@ -6,7 +6,8 @@
   "scripts": {
     "test": "firebase emulators:exec --only firestore --project demo-driving-log \"node --test tests/*.test.mjs\"",
     "emulators": "firebase emulators:start --project demo-driving-log",
-    "seed:access": "node scripts/seed-access.mjs"
+    "seed:access": "node scripts/seed-access.mjs",
+    "seed:demo": "node scripts/seed-demo.mjs"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^4.0.1",

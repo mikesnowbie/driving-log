@@ -4,7 +4,15 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+  # npm packages here are dev tooling only (emulator tests and scripts);
+  # the site itself loads no npm packages.
   - package-ecosystem: npm
     directory: /
     schedule:
       interval: monthly
+    groups:
+      dev-tooling:
+        patterns: ["*"]
