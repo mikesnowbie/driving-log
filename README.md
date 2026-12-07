@@ -42,6 +42,7 @@ Codex then reviewed the PR and caught two more issues in the fixes, which were a
 - **Rules are tested.** `npm test` runs the rules against the Firestore emulator: allowed users can read and write, and unverified, unlisted, and signed-out users can't touch anything.
 - **Deploys go through GitHub Actions.** Every pull request runs the rules tests. A merge to `main` runs them again, publishes only the site files to GitHub Pages, and then deploys the rules with a service account key held in a repository secret. Actions are pinned by commit SHA.
 - **The Firebase web config is public on purpose.** The API key in `firebase-config.js` identifies the project to the client SDK and isn't a secret; access is enforced by the rules. It is allowlisted in `.gitleaks.toml` for that reason.
+- **Dependencies are watched.** Dependabot opens grouped monthly updates. Patched versions are forced with npm `overrides` where they fit, and the advisories that remain are explained in [SECURITY.md](SECURITY.md).
 
 ## Run your own copy
 
