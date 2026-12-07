@@ -1,113 +1,93 @@
 # Driving log
 
-A shared driving practice log for tracking supervised driving hours toward
-Ohio's 50-hour learner's permit requirement (10 of which must be at night).
+A shared log of supervised driving practice for an Ohio learner's permit. Two parents log drives from their own phones into one running total, and every minute is counted as day or night based on actual sunrise and sunset.
 
-Built for two people (parents) to log drives from their own phones, with
-all entries syncing to one shared total. Day and night classification is
-based on actual sunrise and sunset for your configured home location,
-not a fixed clock time.
+<img src="docs/images/app-demo.jpg" alt="The app on a phone with demo data: 18 hours logged, 12.7 day and 5.3 night, progress bars toward 50 and 10 hours, and a list of recent drives" width="320">
+
+*Screenshot uses invented demo data from `npm run seed:demo`.*
+
+## Why I built it
+
+Ohio requires 50 hours of supervised driving practice, 10 of them at night, for a learner's permit. Two parents share the supervising, each with our own phone. I wanted one tap to start and stop a drive from either phone, one shared total we both see, and night minutes that follow the real sunset instead of a fixed clock time.
 
 ## Features
 
-- Start/stop live drive tracking
-- Manual entry for past drives, with or without exact start/end times
-- Recovery flow for a drive that was started and never stopped
-- Every entry editable or deletable at any time
-- Running totals (total, day, night hours) always visible
-- CSV export
-- Installable to a phone home screen as a bookmark (Add to Home Screen)
+- Start and stop a live drive, or add a past drive with exact times or just a date and duration
+- Recover a drive that was started and never stopped
+- Day and night split from computed sunrise and sunset for a home location
+- Running totals with progress bars toward 50 hours total and 10 at night
+- Supervisor, road conditions, and notes on each drive; every entry editable
+- Permit issue and expiration tracking
+- CSV export and a printable summary
+- Installs to a phone home screen; syncs live between phones
 
-## Setup
+## How it was built
 
-This app needs a free Firebase project to store data and sync it across
-devices. Static hosting (GitHub Pages) serves the files; Firebase Firestore
-holds the data.
+I built this with AI coding agents: Claude Code writing the code, and Codex reviewing pull requests. I set the goals, made the product and security calls, and judged the results by behavior on our phones, by tests, and by reading the diffs. There is no framework and no build step: `index.html`, `app.js`, and `sun.js` talking to Firebase.
+
+**AI-assisted review, as an example.** After the first version worked, I had an agent audit the whole project. It came back with 20 numbered findings, and [PR #2](https://github.com/mikesnowbie/driving-log/pull/2) fixed all of them. A few that mattered:
+
+- Stored XSS: notes and names were written into the page with `innerHTML` unescaped.
+- A drive and the "active drive" record were saved in two separate writes, so a dropped connection could leave both. They now go in one batch.
+- The Firestore rules didn't require a verified email.
+- Snapshot listeners piled up across sign-in and sign-out.
+
+Codex then reviewed the PR and caught two more issues in the fixes, which were addressed before merge. The same loop ran again when the sign-in allowlist moved out of the code ([PR #3](https://github.com/mikesnowbie/driving-log/pull/3)): an agent review found two bugs in the new supervisor picker, and Codex found a config save that could drop seeded data. Every one has a fix in the history.
+
+## Security model
+
+- **Google sign-in** through Firebase Auth.
+- **Verified-email allowlist kept out of the code.** The Firestore rules let a user in only if their email is verified and a document named after it exists in the `access` collection. No client can read or write `access`; it is managed in the Firebase console or with `scripts/seed-access.mjs` from a gitignored file. The app keeps no list of its own: it tries to read the shared settings after sign-in, and a permission-denied answer shows a "wrong account" screen.
+- **Deny by default.** Only `drives` and `meta` are reachable, only for allowed users, and drive writes are shape-checked (required fields, minutes within a day). Everything else is denied.
+- **Rules are tested.** `npm test` runs the rules against the Firestore emulator: allowed users can read and write, and unverified, unlisted, and signed-out users can't touch anything.
+- **Deploys go through GitHub Actions.** Every pull request runs the rules tests. A merge to `main` runs them again, publishes only the site files to GitHub Pages, and then deploys the rules with a service account key held in a repository secret. Actions are pinned by commit SHA.
+- **The Firebase web config is public on purpose.** The API key in `firebase-config.js` identifies the project to the client SDK and isn't a secret; access is enforced by the rules. It is allowlisted in `.gitleaks.toml` for that reason.
+
+## Run your own copy
 
 ### 1. Create a Firebase project
 
-1. Go to https://console.firebase.google.com
-2. Click "Add project", give it a name (e.g. `driving-log`), and finish the
-   setup wizard. You can disable Google Analytics, it isn't needed.
-3. Once the project is created, in the left sidebar go to **Build > Firestore
-   Database**, click **Create database**, choose a region close to you, and
-   start in **production mode**.
-4. After the database is created, go to the **Rules** tab and replace the
-   default rules with the contents of `firestore.rules` in this repo. Click
-   **Publish**.
-5. Allow your accounts: in **Firestore Database > Data**, create a collection
-   named `access` with one document per person who may use the app. The
-   document ID is that person's Google email in lowercase; the fields don't
-   matter. No one else can sign in, and the app itself can't read or change
-   this list. (Or copy the example in `scripts/seed-access.mjs` into a
-   gitignored `access.local.json` and run `npm run seed:access` with a
-   service account key.)
+1. In the [Firebase console](https://console.firebase.google.com), add a project. Analytics isn't needed.
+2. **Build > Firestore Database**: create a database in production mode.
+3. **Build > Authentication**: enable the **Google** sign-in provider.
+4. Allow your accounts: in **Firestore Database > Data**, create a collection named `access` with one document per person who may use the app. The document ID is that person's Google email in lowercase; the fields don't matter. Or copy the example in `scripts/seed-access.mjs` into a gitignored `access.local.json` and run `npm run seed:access` with a service account key saved as `firebase-service-account.json`. The seed script also sets the supervisor names shown in the app.
 
-### 2. Register a web app and get config keys
+### 2. Point the app at your project
 
-1. In the Firebase console, click the gear icon next to "Project Overview"
-   and choose **Project settings**.
-2. Under "Your apps", click the web icon (`</>`) to register a new web app.
-   Give it any nickname. You don't need Firebase Hosting.
-3. Firebase will show a config object that looks like this:
+In **Project settings > Your apps**, register a web app and copy its config object into `firebase-config.js`. Update the project ID in `.firebaserc` and in `.github/workflows/deploy.yml`.
 
-   ```js
-   const firebaseConfig = {
-     apiKey: "...",
-     authDomain: "...",
-     projectId: "...",
-     storageBucket: "...",
-     messagingSenderId: "...",
-     appId: "..."
-   };
-   ```
+### 3. Deploy
 
-4. Copy those values into `firebase-config.js` in this repo, replacing the
-   `REPLACE_ME` placeholders.
+1. In the GitHub repo, **Settings > Pages**: set Source to **GitHub Actions**.
+2. Create a Firebase service account key with permission to deploy rules and save it as a repository secret named `FIREBASE_SERVICE_ACCOUNT`.
+3. In Firebase **Authentication > Settings > Authorized domains**, add your `github.io` domain.
+4. Push to `main`. The workflow tests the rules, publishes the site, and deploys the rules.
 
-These values are safe to commit to a public repo. They identify the
-Firebase project to the client SDK; they are not secret credentials.
-Access control is enforced by the Firestore rules from step 1, not by
-hiding this file.
+### 4. Add it to your phones
 
-### 3. Enable GitHub Pages
-
-1. Push this repo to GitHub.
-2. In the repo on GitHub, go to **Settings > Pages**.
-3. Under "Build and deployment", set Source to **GitHub Actions**.
-4. Push to `main` (or merge a PR into it) and the included workflow at
-   `.github/workflows/deploy.yml` will build and publish the site
-   automatically. The Pages URL will appear in the Actions run summary and
-   under Settings > Pages once the first deploy finishes.
-
-### 4. Add to your phones
-
-Open the published URL in Safari (iOS) or Chrome (Android) on each phone,
-then use "Add to Home Screen" (iOS Share menu) or "Add to Home screen"
-(Android browser menu) to install it as a bookmark icon.
-
-## Data model
-
-Firestore collections:
-
-- `drives/{id}` — one document per completed drive entry. Fields:
-  `id`, `schemaVersion`, `startTime`/`endTime` (ms timestamps, for timed
-  entries) or `manualDate`/`manualMinutes`/`manualClass` (for manual
-  entries), `sortTime`, `dayMinutes`, `nightMinutes`, `supervisor`,
-  `supervisorName`, `notes`.
-- `meta/active` — a single document holding the currently in-progress
-  drive, if any. `{ empty: true }` when no drive is active.
-
-`schemaVersion` exists so that future structural changes to the entry
-shape can be migrated in code (see `migrateEntry` in `app.js`) rather than
-breaking or discarding old entries.
+Open the published URL directly in Safari or Chrome (not from a link inside another app, whose built-in browser can't finish Google sign-in), sign in, and use **Add to Home Screen**.
 
 ## Local development
 
-No build step. Any static file server works, for example:
+Needs Node and Java (for the Firebase emulators).
 
 ```
-npx serve .
+npm install
+npm test                 # rules tests in the Firestore emulator
+npm run emulators        # Auth and Firestore emulators, in one terminal
+npm run seed:demo        # invented demo data, in another
+python3 -m http.server 5173
 ```
 
-Then open the printed local URL in a browser.
+Then open `http://localhost:5173/?emulator`. The `?emulator` flag points the app at the local emulators instead of the live project; sign in on the emulator's page as `demo@example.com`.
+
+## Data model
+
+- `drives/{id}`: one document per drive. `startTime` and `endTime` for timed drives, or `manualDate`, `manualMinutes`, and `manualClass` for duration-only entries, plus `sortTime`, `dayMinutes`, `nightMinutes`, `supervisor`, `supervisorName`, `conditions`, `notes`, and `schemaVersion` so older entries can be migrated in code.
+- `meta/config`: home location, permit issue date, and the supervisor list.
+- `meta/active`: the drive in progress, or `{ empty: true }`.
+- `access/{email}`: the allowlist, readable only by the rules.
+
+## License
+
+[MIT](LICENSE)

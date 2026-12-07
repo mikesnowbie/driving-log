@@ -1,0 +1,10 @@
+# The Firebase web API key in firebase-config.js is a public client
+# identifier, not a secret: access is enforced by firestore.rules. Allow it
+# by path and rule so the scan stays clean across history rewrites.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Public Firebase web config"
+targetRules = ["gcp-api-key", "generic-api-key"]
+paths = ['''^firebase-config\.js$''']
