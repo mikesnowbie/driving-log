@@ -69,7 +69,7 @@ Open the published URL directly in Safari or Chrome (not from a link inside anot
 
 ## Local development
 
-Needs Node and Java (for the Firebase emulators).
+Needs Node 24 or later and Java 21 or later (for the Firebase emulators).
 
 ```
 npm install
