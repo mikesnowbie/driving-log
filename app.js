@@ -207,8 +207,9 @@ async function deleteDrive(id) {
   await deleteDoc(doc(db, DRIVES_COL, id));
 }
 async function saveConfig(updates) {
-  const current = state.config ? { ...state.config } : {};
-  await setDoc(META_CONFIG, { ...current, ...updates });
+  // Merge into the stored document so fields this screen doesn't manage
+  // (such as supervisors seeded before the location was set) survive.
+  await setDoc(META_CONFIG, updates, { merge: true });
 }
 async function saveActive() {
   if (state.active) {
