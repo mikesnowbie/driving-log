@@ -3,10 +3,14 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // The allowlist is the `access` collection: one document per allowed
+    // verified email, with the lowercase email as the document id. It is
+    // managed in the Firebase console or with scripts/seed-access.mjs, never
+    // from the app. exists() here is not subject to the deny rule below.
     function isAuthorized() {
       return request.auth != null &&
         request.auth.token.email_verified == true &&
-        request.auth.token.email in ['mike@snowbies.com', 'amy@snowbies.com'];
+        exists(/databases/$(database)/documents/access/$(request.auth.token.email.lower()));
     }
 
     function isValidDrive(data) {
@@ -20,6 +24,10 @@ service cloud.firestore {
       allow read: if isAuthorized();
       allow create, update: if isAuthorized() && isValidDrive(request.resource.data);
       allow delete: if isAuthorized();
+    }
+
+    match /access/{email} {
+      allow read, write: if false;
     }
 
     match /meta/{docId} {

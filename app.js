@@ -1,17 +1,18 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import {
-  getFirestore, collection, doc, getDocs, setDoc, deleteDoc, onSnapshot, writeBatch
+  getFirestore, collection, doc, getDoc, getDocs, setDoc, deleteDoc, onSnapshot, writeBatch,
+  connectFirestoreEmulator
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import {
   getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect,
-  getRedirectResult, signOut, onAuthStateChanged
+  getRedirectResult, signOut, onAuthStateChanged, connectAuthEmulator
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 import { firebaseConfig } from "./firebase-config.js";
 import { getSunTimes } from "./sun.js";
 import confetti from "https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.module.mjs";
 
 function escHtml(s) {
-  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
 async function runWithLock(btn, fn) {
@@ -29,6 +30,16 @@ async function runWithLock(btn, fn) {
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
 const auth = getAuth(app);
+
+// Local development only: http://localhost:<port>/?emulator talks to the
+// Firebase emulators (see README) instead of the live project.
+const USE_EMULATORS =
+  ["localhost", "127.0.0.1"].includes(location.hostname) &&
+  new URLSearchParams(location.search).has("emulator");
+if (USE_EMULATORS) {
+  connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });
+  connectFirestoreEmulator(db, "127.0.0.1", 8080);
+}
 const googleProvider = new GoogleAuthProvider();
 
 // Handle result from a previous signInWithRedirect call (mobile fallback).
@@ -42,7 +53,25 @@ getRedirectResult(auth).catch((e) => {
   );
 });
 
-const ALLOWED_EMAILS = ["mike@snowbies.com", "amy@snowbies.com"];
+// Who may use the log is decided only by Firestore rules (the `access`
+// collection, which no client can read or write). The client learns the answer
+// by trying to read the shared config: permission-denied means not allowed.
+
+// Supervisor choices come from meta/config.supervisors, an ordered list of
+// { id, label }. The defaults apply only when the config defines none (a fresh
+// fork); the config is read before the app starts, so they never stand in for
+// a configured list that is still loading.
+const DEFAULT_SUPERVISORS = [
+  { id: "parent1", label: "Parent 1" },
+  { id: "parent2", label: "Parent 2" },
+];
+function applyConfigData(data) {
+  state.config = (data && data.lat != null && data.lon != null) ? data : null;
+  state.supervisors = data && Array.isArray(data.supervisors) && data.supervisors.length ? data.supervisors : null;
+}
+function supervisorOptions() {
+  return state.supervisors || DEFAULT_SUPERVISORS;
+}
 
 const CONDITIONS = [
   { id: "highway", label: "Highway" },
@@ -80,7 +109,7 @@ const META_DOC = doc(db, "meta", "active");
 const META_CONFIG = doc(db, "meta", "config");
 const SCHEMA_VERSION = 1;
 
-const state = { drives: [], active: null, config: null };
+const state = { drives: [], active: null, config: null, supervisors: null };
 
 function uid() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -162,9 +191,8 @@ function computeTotals() {
 
 function supervisorLabel(d) {
   if (d.supervisor === "other") return d.supervisorName ? d.supervisorName : "Other adult";
-  if (d.supervisor === "mike") return "Mike";
-  if (d.supervisor === "amy") return "Amy";
-  return d.supervisor || "";
+  const match = supervisorOptions().find((s) => s.id === d.supervisor);
+  return match ? match.label : (d.supervisor || "");
 }
 
 function setSyncStatus(text) {
@@ -179,8 +207,9 @@ async function deleteDrive(id) {
   await deleteDoc(doc(db, DRIVES_COL, id));
 }
 async function saveConfig(updates) {
-  const current = state.config ? { ...state.config } : {};
-  await setDoc(META_CONFIG, { ...current, ...updates });
+  // Merge into the stored document so fields this screen doesn't manage
+  // (such as supervisors seeded before the location was set) survive.
+  await setDoc(META_CONFIG, updates, { merge: true });
 }
 async function saveActive() {
   if (state.active) {
@@ -206,11 +235,11 @@ function openSetupModal() {
         '<div class="two-col">' +
           '<div class="field-group">' +
             '<label class="field-label">Latitude</label>' +
-            '<input type="number" id="setup-lat" placeholder="39.6347" step="any">' +
+            '<input type="number" id="setup-lat" placeholder="39.7589" step="any">' +
           '</div>' +
           '<div class="field-group">' +
             '<label class="field-label">Longitude</label>' +
-            '<input type="number" id="setup-lon" placeholder="-84.2880" step="any">' +
+            '<input type="number" id="setup-lon" placeholder="-84.1916" step="any">' +
           '</div>' +
         '</div>' +
         '<button id="setup-manual-save" class="btn-primary">Save location</button>' +
@@ -339,8 +368,7 @@ let unsubActive = null;
 
 function listenForConfig() {
   unsubConfig = onSnapshot(META_CONFIG, (snap) => {
-    const data = snap.exists() ? snap.data() : null;
-    state.config = (data && data.lat != null && data.lon != null) ? data : null;
+    applyConfigData(snap.exists() ? snap.data() : null);
     if (!state.config) {
       openSetupModal();
     } else if (document.getElementById("setup-modal")) {
@@ -488,12 +516,21 @@ function modalShell(titleText, bodyHtml) {
   "</div>";
 }
 
+function supervisorSelectOptions(val) {
+  const opts = supervisorOptions().slice();
+  // Keep a stored id the config no longer lists, so editing a drive never
+  // silently reassigns it to the first supervisor.
+  if (val && val !== "other" && !opts.some((s) => s.id === val)) opts.push({ id: val, label: val });
+  return opts.map((s) =>
+    '<option value="' + escHtml(s.id) + '"' + (val === s.id ? " selected" : "") + ">" + escHtml(s.label) + "</option>"
+  ).join("");
+}
+
 function supervisorFieldHtml(prefix, val, otherName) {
   return '<div class="field-group">' +
     '<label class="field-label">Supervisor</label>' +
     '<select id="' + prefix + '-supervisor">' +
-      '<option value="mike"' + (val === "mike" ? " selected" : "") + ">Mike</option>" +
-      '<option value="amy"' + (val === "amy" ? " selected" : "") + ">Amy</option>" +
+      supervisorSelectOptions(val) +
       '<option value="other"' + (val === "other" ? " selected" : "") + ">Other adult</option>" +
     "</select>" +
     '<input id="' + prefix + '-supervisor-name" placeholder="Name" value="' + (otherName || "").replace(/"/g, "&quot;") + '" style="margin-top:6px; display:' + (val === "other" ? "block" : "none") + ';">' +
@@ -967,7 +1004,7 @@ function openPrintWindow() {
     return "<tr><td>" + dateStr + "</td><td>" + startStr + "</td><td>" + endStr +
       "</td><td>" + total + "</td><td>" + round1((d.dayMinutes || 0) / 60) +
       "</td><td>" + round1((d.nightMinutes || 0) / 60) +
-      "</td><td>" + (supervisorLabel(d) || "—") +
+      "</td><td>" + (escHtml(supervisorLabel(d)) || "—") +
       "</td><td>" + (conds || "—") +
       "</td><td>" + ((d.notes || "").replace(/</g, "&lt;") || "—") + "</td></tr>";
   }).join("");
@@ -1091,7 +1128,7 @@ function showWrongAccountScreen(user) {
       '<div style="text-align:center; max-width:380px; width:100%;">' +
         '<div style="font-size:48px; margin-bottom:1rem;">🚧</div>' +
         '<h2 style="font-size:18px; font-weight:500; margin:0 0 0.75rem;">Wrong driver\'s seat</h2>' +
-        '<p style="font-size:14px; color:var(--text-secondary); margin:0 0 0.75rem;">You\'re signed in as <strong>' + escHtml(user.email) + '</strong>, but this log is a private Snow family operation — teen driver, worried parents, the whole deal.</p>' +
+        '<p style="font-size:14px; color:var(--text-secondary); margin:0 0 0.75rem;">You\'re signed in as <strong>' + escHtml(user.email) + '</strong>, but this log is private to one family.</p>' +
         '<p style="font-size:14px; color:var(--text-secondary); margin:0 0 1.5rem;">The good news: the code is open source on GitHub. Fork it, set up your own Firebase project, and you too can obsessively log every left turn your teenager makes. 🎉</p>' +
         '<button id="btn-wrong-signout" style="width:100%;">Sign out and try another account</button>' +
       '</div>' +
@@ -1132,14 +1169,42 @@ function initApp(user) {
   listenForChanges();
 }
 
+function showAccessCheckError(user) {
+  document.getElementById("app-root").style.display = "none";
+  document.getElementById("auth-root").innerHTML =
+    '<div style="min-height:100vh; display:flex; align-items:center; justify-content:center; padding:2rem;">' +
+      '<div style="text-align:center; max-width:380px; width:100%;">' +
+        '<div style="font-size:40px; margin-bottom:1rem;">📡</div>' +
+        '<p style="font-size:14px; color:var(--text-secondary); margin:0 0 1.5rem;">Couldn\'t reach the log. Check your connection and try again.</p>' +
+        '<button id="btn-access-retry" style="width:100%;">Try again</button>' +
+      '</div>' +
+    '</div>';
+  document.getElementById("btn-access-retry").addEventListener("click", () => checkAccessAndStart(user));
+}
+
+// Ask the server whether this account may read the log. The rules are the
+// only allowlist; a permission-denied read is the "not allowed" answer.
+async function checkAccessAndStart(user) {
+  let snap;
+  try {
+    snap = await getDoc(META_CONFIG);
+  } catch (e) {
+    if (auth.currentUser !== user) return; // signed out or switched meanwhile
+    if (e.code === "permission-denied") showWrongAccountScreen(user);
+    else { console.error(e); showAccessCheckError(user); }
+    return;
+  }
+  if (auth.currentUser !== user) return;
+  applyConfigData(snap.exists() ? snap.data() : null);
+  initApp(user);
+}
+
 onAuthStateChanged(auth, (user) => {
   if (!user) {
     teardownListeners();
     appInitialized = false;
     showSignInScreen();
-  } else if (!ALLOWED_EMAILS.includes(user.email)) {
-    showWrongAccountScreen(user);
   } else {
-    initApp(user);
+    checkAccessAndStart(user);
   }
 });

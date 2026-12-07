@@ -1,2 +1,27 @@
-# Firebase service account key — keep local only, never commit
+# Firebase service account key: local only, never commit
 firebase-service-account.json
+*-service-account*.json
+
+# Allowlist input for scripts/seed-access.mjs: local only
+access.local.json
+
+# Local data backups
+backups/
+
+# Local agent instructions
+CLAUDE.md
+AGENTS.md
+
+# Tooling and OS noise
+node_modules/
+.env
+.env.*
+*.log
+.DS_Store
+.firebase/
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+
+# Local Claude Code settings
+.claude/

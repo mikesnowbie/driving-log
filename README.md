@@ -35,6 +35,13 @@ holds the data.
 4. After the database is created, go to the **Rules** tab and replace the
    default rules with the contents of `firestore.rules` in this repo. Click
    **Publish**.
+5. Allow your accounts: in **Firestore Database > Data**, create a collection
+   named `access` with one document per person who may use the app. The
+   document ID is that person's Google email in lowercase; the fields don't
+   matter. No one else can sign in, and the app itself can't read or change
+   this list. (Or copy the example in `scripts/seed-access.mjs` into a
+   gitignored `access.local.json` and run `npm run seed:access` with a
+   service account key.)
 
 ### 2. Register a web app and get config keys
 

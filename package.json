@@ -1,0 +1,17 @@
+{
+  "name": "driving-log",
+  "private": true,
+  "type": "module",
+  "description": "Dev tooling only. The site itself has no build step.",
+  "scripts": {
+    "test": "firebase emulators:exec --only firestore --project demo-driving-log \"node --test tests/*.test.mjs\"",
+    "emulators": "firebase emulators:start --project demo-driving-log",
+    "seed:access": "node scripts/seed-access.mjs"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^4.0.1",
+    "firebase": "^11.0.0",
+    "firebase-admin": "^13.0.0",
+    "firebase-tools": "^14.0.0"
+  }
+}
