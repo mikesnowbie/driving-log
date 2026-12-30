@@ -14,7 +14,7 @@ env:
   # data, in a Firebase project of its own). Firebase Hosting always serves the live app. Change
   # this to "demo" only after the app on Firebase Hosting is confirmed on
   # every phone that uses it. See docs/hosting-switch.md.
-  PAGES_SITE: live
+  PAGES_SITE: demo
 
 jobs:
   tests:

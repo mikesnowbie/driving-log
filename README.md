@@ -2,6 +2,8 @@
 
 A shared log of supervised driving practice for an Ohio learner's permit. Two parents log drives from their own phones into one running total, and every minute is counted as day or night based on actual sunrise and sunset.
 
+**[Try the demo](https://mikesnowbie.github.io/driving-log/)**: the real app with invented data and no sign-in. Log a drive, change things, delete them; it all resets every night.
+
 <img src="docs/images/app-demo.jpg" alt="The app on a phone with demo data: 18 hours logged, 12.7 day and 5.3 night, progress bars toward 50 and 10 hours, and a list of recent drives" width="320">
 
 *Screenshot uses invented demo data from `npm run seed:demo`.*
