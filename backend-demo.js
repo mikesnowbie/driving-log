@@ -70,16 +70,34 @@ async function refill() {
   await batch.commit();
 }
 
+// Refill the copy if it is missing or from an earlier day, once at a time.
+let freshDay = null;
+let freshening = null;
+function freshen() {
+  freshening ??= (async () => {
+    const today = demoDay();
+    const stamp = await fs.getDoc(realDoc([]));
+    if (!stamp.exists() || stamp.data().day !== today) await refill();
+    freshDay = today;
+  })().finally(() => { freshening = null; });
+  return freshening;
+}
+
 async function start() {
   await realAuth.authStateReady();
   const user = realAuth.currentUser || (await fa.signInAnonymously(realAuth)).user;
   uid = user.uid;
-  const stamp = await fs.getDoc(realDoc([]));
-  if (!stamp.exists() || stamp.data().day !== demoDay()) await refill();
-  // A page left open overnight: the nightly job removes the stamp last.
+  await freshen();
+  // A page left open overnight resets when the nightly job removes the stamp,
+  // or, if that job didn't run, once the page sees that the day has changed.
   fs.onSnapshot(realDoc([]), (snap) => {
-    if (!snap.exists() && !snap.metadata.fromCache) refill().catch(console.error);
+    if (!snap.exists() && !snap.metadata.fromCache) freshen().catch(console.error);
   }, console.error);
+  const checkDay = () => { if (freshDay !== demoDay()) freshen().catch(console.error); };
+  setInterval(checkDay, 5 * 60000);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") checkDay();
+  });
 }
 
 // To app.js every visitor is the same made-up user, with no account to manage.
