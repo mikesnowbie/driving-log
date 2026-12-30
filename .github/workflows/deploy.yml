@@ -10,10 +10,9 @@ permissions:
   contents: read
 
 env:
-  # Which site GitHub Pages serves: "live" (the real app) or "demo" (invented
-  # data, in a Firebase project of its own). Firebase Hosting always serves the live app. Change
-  # this to "demo" only after the app on Firebase Hosting is confirmed on
-  # every phone that uses it. See docs/hosting-switch.md.
+  # Which site GitHub Pages serves: "demo" (invented data, in a Firebase project
+  # of its own) or "live" (the real app). Firebase Hosting always serves the
+  # live app.
   PAGES_SITE: demo
 
 jobs:
