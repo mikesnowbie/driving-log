@@ -6,6 +6,8 @@ name: Reset the demo
 # GitHub pauses schedules in repositories with no activity for 60 days. The demo
 # still resets then, because the page itself replaces a copy from an earlier day.
 on:
+  schedule:
+    - cron: "17 8 * * *" # 3:17 or 4:17 a.m. in Ohio
   workflow_dispatch:
 
 permissions:
