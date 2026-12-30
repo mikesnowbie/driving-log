@@ -23,5 +23,18 @@ The demo project, its web app, and `demo-config.js` already exist here. For a fo
 Then, before the demo is published:
 
 4. In the demo project's console, open **Project settings > Service accounts** and generate a new private key. Save it as a repository secret: `gh secret set DEMO_FIREBASE_SERVICE_ACCOUNT < the-downloaded-file.json`. Then delete the downloaded file.
-5. Set `PAGES_SITE: demo` in `.github/workflows/deploy.yml`, add the nightly `schedule` to `reset-demo.yml`, and merge.
-6. Run **Actions > Reset the demo** once by hand to check it.
+5. The key's account can reset the demo but not deploy its rules. In Google Cloud **IAM** for the demo project, edit the `firebase-adminsdk` account and add two roles, keeping the ones it has. They can take a few minutes to apply:
+   - Service Usage Consumer (`roles/serviceusage.serviceUsageConsumer`)
+   - Firebase Rules Admin (`roles/firebaserules.admin`)
+6. Set `PAGES_SITE: demo` in `.github/workflows/deploy.yml`, add the nightly `schedule` to `reset-demo.yml`, and merge.
+7. Run **Actions > Reset the demo** once by hand to check it.
+
+## Running it locally
+
+With `npm run emulators:demo` in one terminal, run this in another:
+
+```bash
+npm run site:demo && python3 -m http.server 5174 --directory _site/demo
+```
+
+Then open `http://localhost:5174/?emulator`.
