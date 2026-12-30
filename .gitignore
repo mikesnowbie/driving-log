@@ -5,6 +5,9 @@ firebase-service-account.json
 # Allowlist input for scripts/seed-access.mjs: local only
 access.local.json
 
+# Collected site files (scripts/collect-site.mjs)
+_site/
+
 # Local data backups
 backups/
 

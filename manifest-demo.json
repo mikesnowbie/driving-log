@@ -1,0 +1,9 @@
+{
+  "name": "Driving log DEMO (nothing is saved)",
+  "short_name": "Drive log DEMO",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#f5f4f0",
+  "theme_color": "#ffd54a",
+  "icons": []
+}

@@ -23,7 +23,7 @@ Ohio requires 50 hours of supervised driving practice, 10 of them at night, for 
 
 ## How it was built
 
-I built this with AI coding agents: Claude Code writing the code, and Codex reviewing pull requests. I set the goals, made the product and security calls, and judged the results by behavior on our phones, by tests, and by reading the diffs. There is no framework and no build step: `index.html`, `app.js`, and `sun.js` talking to Firebase.
+I built this with AI coding agents: Claude Code writing the code, and Codex reviewing pull requests. I set the goals, made the product and security calls, and judged the results by behavior on our phones, by tests, and by reading the diffs. There is no framework and no build step: `index.html`, `app.js`, and `sun.js`, with every Firebase call behind one small module, `backend.js`.
 
 **AI-assisted review, as an example.** After the first version worked, I had an agent audit the whole project. It came back with 20 numbered findings, and [PR #2](https://github.com/mikesnowbie/driving-log/pull/2) fixed all of them. A few that mattered:
 
@@ -40,7 +40,10 @@ Codex then reviewed the PR and caught two more issues in the fixes, which were a
 - **Verified-email allowlist kept out of the code.** The Firestore rules let a user in only if their email is verified and a document named after it exists in the `access` collection. No client can read or write `access`; it is managed in the Firebase console or with `scripts/seed-access.mjs` from a gitignored file. The app keeps no list of its own: it tries to read the shared settings after sign-in, and a permission-denied answer shows a "wrong account" screen.
 - **Deny by default.** Only `drives` and `meta` are reachable, only for allowed users, and drive writes are shape-checked (required fields, minutes within a day). Everything else is denied.
 - **Rules are tested.** `npm test` runs the rules against the Firestore emulator: allowed users can read and write, and unverified, unlisted, and signed-out users can't touch anything.
-- **Deploys go through GitHub Actions.** Every pull request runs the rules tests. A merge to `main` runs them again, publishes only the site files to GitHub Pages, and then deploys the rules with a service account key held in a repository secret. Actions are pinned by commit SHA.
+- **Deploys go through GitHub Actions.** Every pull request runs the tests. A merge to `main` runs them again, then deploys the rules and the live app to Firebase with a service account key held in a repository secret. Only files named in `scripts/collect-site.mjs` are ever published. Actions are pinned by commit SHA.
+- **The live app is served with security headers**, set in `firebase.json`: a content security policy that names the few hosts the app uses, no framing by other sites, and no caching of stale versions.
+- **The demo can't reach the real log.** It is the same app with `backend-demo.js` published in place of `backend.js`, on a separate Firebase project that holds only invented data. The collect script and the tests refuse a demo that contains the live project's config or any value from it.
+- **Demo visitors can't spoil it for each other.** Each visitor is signed in anonymously and gets a private copy of the demo log, enforced by `firestore.demo.rules`, which also limit what a document can hold. A nightly job deletes the copies, and the page starts again from the original data.
 - **The Firebase web config is public on purpose.** The API key in `firebase-config.js` identifies the project to the client SDK and isn't a secret; access is enforced by the rules. It is allowlisted in `.gitleaks.toml` for that reason.
 - **Dependencies are watched.** Dependabot opens grouped monthly updates. Patched versions are forced with npm `overrides` where they fit, and the advisories that remain are explained in [SECURITY.md](SECURITY.md).
 
@@ -55,14 +58,18 @@ Codex then reviewed the PR and caught two more issues in the fixes, which were a
 
 ### 2. Point the app at your project
 
-In **Project settings > Your apps**, register a web app and copy its config object into `firebase-config.js`. Update the project ID in `.firebaserc` and in `.github/workflows/deploy.yml`.
+In **Project settings > Your apps**, register a web app and copy its config object into `firebase-config.js`. Update the project ID in `.firebaserc`, `.github/workflows/deploy.yml`, and the `frame-src` entry in `firebase.json`.
 
 ### 3. Deploy
 
-1. In the GitHub repo, **Settings > Pages**: set Source to **GitHub Actions**.
-2. Create a Firebase service account key with permission to deploy rules and save it as a repository secret named `FIREBASE_SERVICE_ACCOUNT`.
-3. In Firebase **Authentication > Settings > Authorized domains**, add your `github.io` domain.
-4. Push to `main`. The workflow tests the rules, publishes the site, and deploys the rules.
+1. In the Firebase console, open **Hosting** and choose **Get started** to create the project's default site.
+2. Create a Firebase service account key that can deploy Firestore rules and Hosting ([roles](docs/hosting-switch.md#the-deploy-account)) and save it as a repository secret named `FIREBASE_SERVICE_ACCOUNT`.
+3. Save the Hosting site's name as a repository secret named `HOSTING_SITE`. The default site's name is your project ID. It is a secret only to keep a private app's address out of the public code and logs.
+4. Push to `main`. The workflow runs the tests, then deploys the rules and the app to Firebase Hosting.
+
+The app is then at `https://YOUR-SITE.web.app` and `https://YOUR-SITE.firebaseapp.com`. The default site's `firebaseapp.com` address matches the sign-in domain, so Google sign-in also works there on phones that block popups. [docs/hosting-switch.md](docs/hosting-switch.md) covers what other addresses need, and rolling back.
+
+The workflow also publishes GitHub Pages (**Settings > Pages**, Source: **GitHub Actions**). A fork doesn't need that: delete the `build-pages`, `deploy-pages`, and `deploy-demo-rules` jobs and `reset-demo.yml`. To run your own demo, see [docs/demo.md](docs/demo.md).
 
 ### 4. Add it to your phones
 
@@ -74,13 +81,22 @@ Needs Node 24 or later and Java 21 or later (for the Firebase emulators).
 
 ```
 npm install
-npm test                 # rules tests in the Firestore emulator
+npm test                 # rules and demo tests, in the Firestore emulator
 npm run emulators        # Auth and Firestore emulators, in one terminal
 npm run seed:demo        # invented demo data, in another
 python3 -m http.server 5173
 ```
 
 Then open `http://localhost:5173/?emulator`. The `?emulator` flag points the app at the local emulators instead of the live project; sign in on the emulator's page as `demo@example.com`.
+
+To try the demo, with `npm run emulators:demo` in one terminal and this in another:
+
+```
+npm run site:demo
+python3 -m http.server 5174 --directory _site/demo
+```
+
+Then open `http://localhost:5174/?emulator`.
 
 ## Data model
 

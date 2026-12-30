@@ -1,0 +1,85 @@
+rules_version = '2';
+
+// Rules for the public demo's own Firebase project. The live log uses
+// firestore.rules, in a different project. Here each anonymous visitor can use
+// only their own sandbox, and only for small documents of the app's shape.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid &&
+        request.auth.token.firebase.sign_in_provider == 'anonymous';
+    }
+
+    function shortText(data, field, limit) {
+      return !(field in data) || (data[field] is string && data[field].size() <= limit);
+    }
+
+    function smallConditions(data) {
+      return !('conditions' in data) ||
+        (data.conditions is list && data.conditions.size() <= 10 && data.conditions.join(',').size() <= 200);
+    }
+
+    function numberIfSet(data, field) {
+      return !(field in data) || data[field] is number;
+    }
+
+    function commonFields(data) {
+      return shortText(data, 'notes', 2000) && shortText(data, 'supervisor', 100) &&
+        shortText(data, 'supervisorName', 200) && smallConditions(data);
+    }
+
+    function isValidDrive(data) {
+      return data.keys().hasAll(['id', 'schemaVersion', 'sortTime', 'dayMinutes', 'nightMinutes']) &&
+        data.keys().hasOnly(['id', 'schemaVersion', 'sortTime', 'dayMinutes', 'nightMinutes',
+          'startTime', 'endTime', 'manualDate', 'manualMinutes', 'manualClass',
+          'supervisor', 'supervisorName', 'conditions', 'notes']) &&
+        shortText(data, 'id', 100) && data.schemaVersion is number && data.sortTime is number &&
+        data.dayMinutes is number && data.dayMinutes >= 0 && data.dayMinutes <= 1440 &&
+        data.nightMinutes is number && data.nightMinutes >= 0 && data.nightMinutes <= 1440 &&
+        numberIfSet(data, 'startTime') && numberIfSet(data, 'endTime') &&
+        numberIfSet(data, 'manualDate') && numberIfSet(data, 'manualMinutes') &&
+        shortText(data, 'manualClass', 10) && commonFields(data);
+    }
+
+    function isValidActive(data) {
+      return data.keys().hasOnly(['empty', 'startTime', 'supervisor', 'supervisorName', 'conditions', 'notes']) &&
+        (!('empty' in data) || data.empty is bool) &&
+        numberIfSet(data, 'startTime') && commonFields(data);
+    }
+
+    function isValidSupervisor(item) {
+      return item is map && item.keys().hasOnly(['id', 'label']) &&
+        shortText(item, 'id', 100) && shortText(item, 'label', 100);
+    }
+
+    function isValidConfig(data) {
+      return data.keys().hasOnly(['lat', 'lon', 'label', 'supervisors', 'permitIssuedDate']) &&
+        data.lat is number && data.lon is number &&
+        numberIfSet(data, 'permitIssuedDate') &&
+        shortText(data, 'label', 200) &&
+        data.supervisors is list && data.supervisors.size() == 2 &&
+        isValidSupervisor(data.supervisors[0]) && isValidSupervisor(data.supervisors[1]);
+    }
+
+    match /sandboxes/{uid} {
+      allow get: if isOwner(uid);
+      allow create, update: if isOwner(uid) &&
+        request.resource.data.keys().hasOnly(['day']) &&
+        request.resource.data.day is string && request.resource.data.day.size() == 10;
+
+      match /drives/{driveId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid) && isValidDrive(request.resource.data);
+      }
+      match /meta/active {
+        allow get: if isOwner(uid);
+        allow create, update: if isOwner(uid) && isValidActive(request.resource.data);
+      }
+      match /meta/config {
+        allow get: if isOwner(uid);
+        allow create, update: if isOwner(uid) && isValidConfig(request.resource.data);
+      }
+    }
+  }
+}
