@@ -79,7 +79,7 @@ The goals of 50 hours total and 10 at night are written into `app.js`. Search fo
 
 ## Local development
 
-You need Node 24 or later, and Java 21 or later for the Firebase emulators.
+You need Node 24 or later, and Java 25 or later for the Firebase emulators.
 
 ```bash
 npm install

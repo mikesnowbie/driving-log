@@ -26,5 +26,5 @@ In an embedded browser that blocks popups, the app falls back to `signInWithRedi
 
 - `@firebase/rules-unit-testing` 6 needs Node 24.12 or later.
 - `firebase-admin` 14 needs Node 22 or later and drops the old namespaced API (modular imports keep working).
-- `firebase-tools` 15 needs Java 21 for the emulators.
+- `firebase-tools` 16 needs Java 25 for the emulators.
 - The Firebase JS SDK 12 and later targets ES2020, Safari 14 and later.
