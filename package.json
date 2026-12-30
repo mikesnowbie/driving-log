@@ -5,7 +5,10 @@
   "description": "Dev tooling only. The site itself has no build step.",
   "scripts": {
     "test": "firebase emulators:exec --only firestore --project demo-driving-log \"node --test tests/*.test.mjs\"",
-    "emulators": "firebase emulators:start --project demo-driving-log",
+    "site:live": "node scripts/collect-site.mjs live _site/live",
+    "site:demo": "node scripts/collect-site.mjs demo _site/demo",
+    "emulators": "firebase emulators:start --only auth,firestore --project demo-driving-log",
+    "emulators:demo": "firebase emulators:start --config firebase.demo.json --project driving-log-demo",
     "seed:access": "node scripts/seed-access.mjs",
     "seed:demo": "node scripts/seed-demo.mjs"
   },

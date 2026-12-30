@@ -1,13 +1,8 @@
-import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
 import {
-  getFirestore, collection, doc, getDoc, getDocs, setDoc, deleteDoc, onSnapshot, writeBatch,
-  connectFirestoreEmulator
-} from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import {
-  getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect,
-  getRedirectResult, signOut, onAuthStateChanged, connectAuthEmulator
-} from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
-import { firebaseConfig } from "./firebase-config.js";
+  DEMO, db, auth, googleProvider, storage,
+  collection, doc, getDoc, setDoc, deleteDoc, onSnapshot, writeBatch,
+  signInWithPopup, signInWithRedirect, getRedirectResult, signOut, onAuthStateChanged
+} from "./backend.js";
 import { getSunTimes } from "./sun.js";
 import confetti from "https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.4/dist/confetti.module.mjs";
 
@@ -26,21 +21,6 @@ async function runWithLock(btn, fn) {
     btn.disabled = false;
   }
 }
-
-const app = initializeApp(firebaseConfig);
-const db = getFirestore(app);
-const auth = getAuth(app);
-
-// Local development only: http://localhost:<port>/?emulator talks to the
-// Firebase emulators (see README) instead of the live project.
-const USE_EMULATORS =
-  ["localhost", "127.0.0.1"].includes(location.hostname) &&
-  new URLSearchParams(location.search).has("emulator");
-if (USE_EMULATORS) {
-  connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });
-  connectFirestoreEmulator(db, "127.0.0.1", 8080);
-}
-const googleProvider = new GoogleAuthProvider();
 
 // Handle result from a previous signInWithRedirect call (mobile fallback).
 // If the redirect failed (e.g. storage-partitioned iOS environment), surface the
@@ -401,12 +381,12 @@ function listenForChanges() {
 }
 
 function checkMilestones(totals) {
-  if (totals.total >= 3000 && !localStorage.getItem("dl-celebrated-50h")) {
-    localStorage.setItem("dl-celebrated-50h", "1");
+  if (totals.total >= 3000 && !storage.getItem("dl-celebrated-50h")) {
+    storage.setItem("dl-celebrated-50h", "1");
     confetti({ particleCount: 160, spread: 80, origin: { y: 0.55 } });
   }
-  if (totals.night >= 600 && !localStorage.getItem("dl-celebrated-10h")) {
-    localStorage.setItem("dl-celebrated-10h", "1");
+  if (totals.night >= 600 && !storage.getItem("dl-celebrated-10h")) {
+    storage.setItem("dl-celebrated-10h", "1");
     confetti({ particleCount: 100, spread: 70, origin: { y: 0.55 }, colors: ["#85b7eb", "#f5f4f0", "#fac775"] });
   }
 }
@@ -1024,7 +1004,7 @@ function openPrintWindow() {
     "tr:nth-child(even) td{background:#fafafa}" +
     ".req{margin-top:16px;font-size:11px;color:#555}" +
     "</style></head><body>" +
-    "<h1>Driving Log</h1>" +
+    "<h1>Driving Log" + (DEMO ? " DEMO (invented data)" : "") + "</h1>" +
     "<div class='meta'>" + permitLine + "<p>Printed " + fmtDisplayDate(new Date()) + " · " + sorted.length + " entries</p></div>" +
     "<div class='totals'>" +
       "<div class='t-item'><span class='t-val'>" + totalHrs + "</span><span class='t-lbl'>Total hours</span></div>" +
@@ -1074,7 +1054,7 @@ function exportCsv() {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = "driving-log.csv";
+  a.download = DEMO ? "driving-log-demo.csv" : "driving-log.csv";
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -1138,6 +1118,7 @@ function showWrongAccountScreen(user) {
 
 function showAccountBar(user) {
   const bar = document.getElementById("account-bar");
+  if (DEMO) { bar.textContent = "Invented data"; return; }
   bar.innerHTML =
     '<span>' + escHtml(user.displayName || user.email) + '</span>' +
     '<span style="color:var(--border-strong);">·</span>' +

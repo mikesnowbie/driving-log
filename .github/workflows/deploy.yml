@@ -9,8 +9,15 @@ on:
 permissions:
   contents: read
 
+env:
+  # Which site GitHub Pages serves: "live" (the real app) or "demo" (invented
+  # data, in a Firebase project of its own). Firebase Hosting always serves the live app. Change
+  # this to "demo" only after the app on Firebase Hosting is confirmed on
+  # every phone that uses it. See docs/hosting-switch.md.
+  PAGES_SITE: live
+
 jobs:
-  rules-tests:
+  tests:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -27,10 +34,10 @@ jobs:
       - run: npm ci
       - run: npm test
 
-  build:
+  build-pages:
     # Only main deploys; pull requests stop after the tests.
-    if: github.event_name != 'pull_request'
-    needs: rules-tests
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: tests
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -39,23 +46,20 @@ jobs:
         with:
           persist-credentials: false
       - name: Collect site files
-        # Publish only what the app serves, not tests, scripts, or docs.
-        run: |
-          mkdir _site
-          cp index.html app.js sun.js firebase-config.js manifest.json _site/
+        # Publish only what the site serves, not tests, scripts, or docs.
+        run: node scripts/collect-site.mjs "$PAGES_SITE" _site/pages
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
-          path: _site
+          path: _site/pages
 
-  deploy:
+  deploy-pages:
     # A separate job from the upload: deploy-pages looks the artifact up by
     # name, and in the same job that lookup can run before the new artifact
     # is listed ("No artifacts named github-pages were found").
-    needs: build
+    needs: [build-pages, deploy-demo-rules]
     runs-on: ubuntu-latest
     permissions:
-      contents: read
       pages: write
       id-token: write
     concurrency:
@@ -68,6 +72,51 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  deploy-demo-rules:
+    # The demo's own Firebase project. Does nothing while Pages serves the live
+    # app, and holds no key for the live project.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.PAGES_SITE == 'demo'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: env.PAGES_SITE == 'demo'
+        with:
+          node-version: 24
+          cache: npm
+      - if: env.PAGES_SITE == 'demo'
+        run: npm ci --ignore-scripts
+      - name: Deploy the demo's Firestore rules
+        if: env.PAGES_SITE == 'demo'
+        env:
+          DEMO_FIREBASE_SERVICE_ACCOUNT: ${{ secrets.DEMO_FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/demo-sa.json"' EXIT
+          echo "$DEMO_FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/demo-sa.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/demo-sa.json"
+          project=$(node -e 'import("./demo-config.js").then((m) => console.log(m.demoConfig.projectId))')
+          npx firebase deploy --only firestore:rules --config firebase.demo.json --project "$project" --non-interactive
+
+  deploy-firebase:
+    # The Firestore rules and the live app. Independent of the Pages jobs, so
+    # a failure in one never blocks or replaces the other.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    concurrency:
+      group: firebase
+      cancel-in-progress: false
+    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -78,11 +127,20 @@ jobs:
       # Use the Firebase CLI version locked in package-lock.json. This job
       # holds the deploy key, so install scripts don't run.
       - run: npm ci --ignore-scripts
-      - name: Deploy Firestore rules
+      - name: Collect the live site
+        run: npm run site:live
+      - name: Deploy Firestore rules, then the live site
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          # The private app's site name: a secret only so it stays out of the
+          # public code and logs.
+          HOSTING_SITE: ${{ secrets.HOSTING_SITE }}
         run: |
+          test -n "$HOSTING_SITE" || { echo "The HOSTING_SITE secret is not set"; exit 1; }
           umask 077
+          trap 'rm -f "$RUNNER_TEMP/firebase-sa.json"' EXIT
           echo "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/firebase-sa.json"
-          GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase-sa.json" npx firebase deploy --only firestore:rules --project driving-log-79ec6 --non-interactive
-          rm -f "$RUNNER_TEMP/firebase-sa.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase-sa.json"
+          npx firebase deploy --only firestore:rules --project driving-log-79ec6 --non-interactive
+          npx firebase target:apply hosting live "$HOSTING_SITE" --project driving-log-79ec6
+          npx firebase deploy --only hosting:live --project driving-log-79ec6 --non-interactive

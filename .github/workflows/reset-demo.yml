@@ -1,0 +1,34 @@
+name: Reset the demo
+
+# Puts the public demo back to its original data every night. It holds a key for
+# the demo's own Firebase project only, never for the live one.
+#
+# GitHub pauses schedules in repositories with no activity for 60 days. The demo
+# still resets then, because the page itself replaces a copy from an earlier day.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reset-demo
+  cancel-in-progress: false
+
+jobs:
+  reset:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: node scripts/reset-demo.mjs
+        env:
+          DEMO_FIREBASE_SERVICE_ACCOUNT: ${{ secrets.DEMO_FIREBASE_SERVICE_ACCOUNT }}
