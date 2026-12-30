@@ -5,9 +5,9 @@ A shared log for a new driver's supervised practice hours. Two parents start and
 **[Try the demo](https://mikesnowbie.github.io/driving-log/)** · **[Build your own](docs/setup.md)**
 
 <p>
-  <img src="docs/images/demo-home.png" alt="Home screen: 18 hours logged, 12.7 day and 5.3 night, progress bars, a Start drive button, and a list of drives" width="250">
-  <img src="docs/images/demo-stop.png" alt="Stopping a drive: end time, road conditions, and an optional note" width="250">
-  <img src="docs/images/demo-dark.png" alt="The same home screen in dark mode" width="250">
+  <img src="docs/images/demo-home.png" alt="Home screen: 18 hours logged, 12.7 day and 5.3 night, progress bars, a Start drive button, and a list of drives" width="32%">
+  <img src="docs/images/demo-stop.png" alt="Stopping a drive: end time, road conditions, and an optional note" width="32%">
+  <img src="docs/images/demo-dark.png" alt="The same home screen in dark mode" width="32%">
 </p>
 
 *Every drive shown here is invented.*
@@ -45,11 +45,9 @@ flowchart LR
     pages --> demodb[("Demo Firestore<br/>one copy per visitor")]
     reset["Nightly reset"] --> demodb
   end
-  main["main branch<br/>tests, then deploy"] --> live
-  main --> pages
 ```
 
-It is plain HTML, CSS, and JavaScript, with no framework and no build step. `app.js` is the app, `sun.js` works out sunrise and sunset, and every Firebase call goes through one small module. The demo is the same app with a different version of that module.
+It is plain HTML, CSS, and JavaScript, with no framework and no build step. `app.js` is the app, `sun.js` works out sunrise and sunset, and every Firebase call goes through one small module. The demo is the same app with a different version of that module. When a change is merged, GitHub Actions runs the tests and then publishes both copies.
 
 ## How it was built
 
